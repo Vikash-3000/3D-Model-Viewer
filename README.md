@@ -1,91 +1,66 @@
-# Model Studio — 3D Model Viewer Assignment
+# 📦 Model Studio — Multi-Model 3D Workspace for Android
 
-A single-Activity Kotlin + Jetpack Compose application built for the Infusory Future Tech Labs Android Developer Screening Task.
-It loads and displays up to five 3D GLB models on screen simultaneously, where each model sits in an independent container that can be moved, resized, interacted with, and labeled.
+[![Kotlin](https://img.shields.io/badge/Language-Kotlin-blue.svg)](https://kotlinlang.org/)
+[![UI Toolkit](https://img.shields.io/badge/UI-Jetpack%20Compose%20(Material%203)-brightgreen.svg)](https://developer.android.com/jetpack/compose)
+[![3D Engine](https://img.shields.io/badge/3D%20Engine-SceneView%20%2F%20Google%20Filament-orange.svg)](https://github.com/SceneView/sceneview-android)
+[![Min SDK](https://img.shields.io/badge/Min%20SDK-24%20(Android%207.0)-blue.svg)](https://developer.android.com/about/versions/nougat)
 
----
-
-## Technical Stack & Requirements
-
-- **Language:** Kotlin
-- **UI Toolkit:** Jetpack Compose (Material 3)
-- **3D Engine / Library:** SceneView 4.83.0 (Google Filament engine underneath)
-- **Minimum SDK:** 24 (Android 7.0)
-- **Build System:** Gradle 9.4.1 (Android Gradle Plugin 9.2.1)
+A single-Activity Android application built for the **Infusory Future Tech Labs** technical screening task. It loads and renders up to **5 GLB 3D models** simultaneously on screen, where each model sits inside an independent, floating window container that can be moved, resized, interacted with, and labeled.
 
 ---
 
-## Features Implemented
+## 📸 Overview & Features
 
-### 1. Single Activity Canvas (`MainActivity.kt`)
-- The entire app runs inside `MainActivity` with zero Fragments or secondary screens.
-- All floating model containers sit on a single Compose canvas (`ModelStudioScreen`).
+### 1. 🖼️ Single-Activity Canvas (`MainActivity.kt`)
+- Built entirely within one `ComponentActivity` using Jetpack Compose and Material 3.
+- No Fragments or secondary activities; everything operates on a unified canvas workspace.
 
-### 2. Multi-Model Support & Loading
-- Bundled `.glb` models located in `app/src/main/assets/models/`.
-- "Add Model" bottom sheet allows opening up to 5 models simultaneously onto the workspace.
-- Tapping a window brings it to the top of the z-order stack (`onFocus`).
+### 2. 🧊 Multi-Model Support (Up to 5 Models Concurrently)
+- Bundles `.glb` 3D assets in `app/src/main/assets/models/`.
+- Features an **"Add Model"** bottom sheet picker that tracks active models (e.g., `3/5 Models`).
+- Tapping any window automatically brings it to the top of the z-stack (`onFocus`).
 
-### 3. Dual Gesture Modes (Strictly Isolated — Never Mixed)
-Each window features three always-visible top bar action buttons (Interaction Toggle, Label Toggle, Close):
+### 3. 🎯 Strict Mode Isolation (Two Modes Never Mix)
+Each floating model window has three always-visible action buttons (Interaction Toggle, Label Toggle, Close):
 
-- **Normal Mode (Layout):**
-  - **1-Finger Drag:** Moves the model container across the screen.
-  - **2-Finger Pinch:** Resizes the model container (3D content scales automatically).
-  - *Camera controls disabled* (`cameraManipulator = null`) so 3D model rotation/zoom never mixes with container movement.
-- **Interaction Mode:**
-  - **1-Finger Drag:** Rotates (orbits) the 3D model in place.
-  - **2-Finger Pinch:** Zooms the 3D model in and out.
-  - *Container movement disabled* so the container stays locked on screen.
+| Feature / Mode | 🛠️ LAYOUT Mode (Default) | 🕹️ 3D INTERACT Mode |
+| :--- | :--- | :--- |
+| **1-Finger Drag** | Moves window container across the screen smoothly | Orbits / rotates the 3D model |
+| **2-Finger Pinch** | Resizes window container (3D viewport scales) | Zooms 3D content in and out |
+| **Container Motion** | Enabled (GPU-accelerated offset positioning) | Locked (Container stays fixed) |
+| **3D Camera** | Disabled (`cameraManipulator = null`) | Active (`rememberCameraManipulator()`) |
 
-### 4. World-Space Part Labels
-- **GLB JSON Chunk Parser (`GlbLabelParser.kt`):** Parses the initial JSON header of GLB v2 files to extract `nodes[].extras.prop` label text, node names, and local translations.
-- **3D World Position Resolution:** Matches GLB node entities in Filament's `ModelNode` tree and resolves parent transform hierarchies to calculate exact 3D world coordinates.
-- **Real-Time Camera Projection:** Projects 3D world points through `cameraNode.worldToScreenPoint(...)` on every rendered frame (`onFrame`).
-- **Visual Connectors & Badges:** Draws dashed connector lines on a 2D Compose `Canvas` from the 3D part anchor point to styled 2D text label badges.
+### 4. 🏷️ Real-Time World-Space Labels
+- **GLB JSON Chunk Parser (`GlbLabelParser.kt`):** Extracts node `name`, `extras.prop` text, and local translations from GLB v2 headers.
+- **3D Hierarchy Resolution:** Resolves node entities in Filament's `ModelNode` tree and parent matrix transforms to obtain exact 3D world coordinates.
+- **Per-Frame Projection:** Projects 3D world points through `cameraNode.worldToScreenPoint(...)` on every presented frame (`onFrame`), keeping labels glued to parts during rotation/zoom.
+- **Visual Connectors:** Renders dashed 2D lines on a Compose `Canvas` connecting 3D part anchors to styled text label badges.
 
 ---
 
-## Performance Optimizations
+## ⚡ Performance Optimizations for Low-End Devices
 
-1. **Hoisted Shared Filament Engine & Loader:**
-   - A single process-wide Filament `Engine` and `ModelLoader` are created at `ModelStudioScreen` level and shared across all 5 model windows.
-   - Eliminates duplicate OpenGL contexts and reduces GPU VRAM consumption significantly.
+Performance is the most critical requirement. The following engineering choices ensure smooth execution (target **>=30 FPS** on 2–3 GB RAM devices):
 
-2. **Immediate GPU Resource Deallocation on Close:**
-   - Closing a model window removes it from composition and triggers `rememberModelInstance` cleanup, calling `modelLoader.destroyModel(instance.model)` to immediately free GPU textures and vertex buffers.
-
+1. **Shared Process-Wide Filament Engine:**
+   - A single `Engine` and `ModelLoader` instance are hoisted at the root `ModelStudioScreen` level and shared across all 5 model windows.
+   - Prevents allocation of multiple OpenGL contexts, saving massive amounts of RAM and GPU VRAM.
+2. **GPU Layer Offset Positioning:**
+   - Window movement uses `Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }`, updating RenderNode matrices directly without triggering Compose layout re-measurement or native surface swapchain rebuilds.
 3. **On-Demand Frame Rate Policy:**
-   - Utilizes `FrameRatePolicy.OnDemand()` in SceneView to park the render loop when models are static, preventing battery drain and CPU overheating on low-end devices.
-
-4. **Viewport-Bound Clamping:**
-   - Floating windows are clamped to screen dimensions to prevent models from disappearing off-screen.
-
----
-
-## 3D Library Choice & Rationale
-
-**Chosen Library:** SceneView 4.83.0 (backed by Google Filament).
-- **Why Filament/SceneView:** Google Filament is a lightweight, physically-based rendering (PBR) engine designed specifically for mobile platforms. It offers exceptional rendering quality with minimal overhead on lower-end mobile GPUs compared to heavier game engines like Unity.
+   - Leverages `FrameRatePolicy.OnDemand()` in SceneView to park rendering loops when models are static, keeping CPU/GPU temperature low and preserving battery life.
+4. **Immediate VRAM Cleanup on Close:**
+   - Closing a window disposes its composition and calls `modelLoader.destroyModel(instance.model)` to instantly release GPU textures and vertex buffers.
+5. **Viewport Clamping:**
+   - Windows are clamped within screen bounds so containers cannot be lost off-screen.
 
 ---
 
-## Build & Run Instructions
+## 🛠️ 3D Library Choice & Rationale
 
-1. Open the project folder in Android Studio.
-2. Allow Gradle sync to complete.
-3. Build & assemble debug or release APKs:
-   - Debug: `gradle :app:assembleDebug` (APK: `app/build/outputs/apk/debug/app-debug.apk`)
-   - Release: `gradle :app:assembleRelease`
+- **Chosen Library:** `io.github.sceneview:sceneview:4.83.0` (backed by **Google Filament**).
+- **Rationale:** Google Filament is a lightweight, physically-based rendering (PBR) engine designed specifically for mobile devices. It delivers high rendering fidelity with minimal memory overhead compared to game engines like Unity, making it ideal for rendering multiple models concurrently on low-end Android hardware.
 
 ---
 
-## Test Matrix & Devices Tested
-
-- **Baseline Testing Device:** Android API 24+ baseline / Low-RAM 2-3 GB target emulator.
-- **Modern Device:** Android API 35 modern hardware.
-- **Scenarios Validated:**
-  - 5 models loaded concurrently maintaining smooth >=30 FPS.
-  - Gesture isolation in Normal vs Interaction mode.
-  - Real-time label projection during 3D camera rotation and zoom.
-  - Repeated opening and closing of models to verify memory stability.
+## 🏗️ Project Structure
